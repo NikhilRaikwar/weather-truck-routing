@@ -144,3 +144,21 @@ class EndpointTests(SimpleTestCase):
         heatmap = result.json()
         self.assertEqual(len(heatmap["hours_utc"]), 49)
         self.assertEqual(heatmap["points"][0]["levels"], [2] * 49)
+
+    @patch("planner.planning.get_forecast", return_value=Forecast({}, rate_limited=True))
+    @patch("planner.planning.get_routes")
+    def test_public_forecast_transport_keeps_risk_in_django(self, routes, forecast):
+        routes.return_value = [self.route]
+        first = self.client.post("/api/plan", self.payload, content_type="application/json").json()
+        self.assertIsNone(first["recommendation"]["route_id"])
+        readings = [
+            {"point": item["point"], "readings": {hour: [45, 0, 0, 0] for hour in item["hours"]}}
+            for item in first["forecast_lookup"]
+        ]
+        second = self.client.post("/api/plan", {**self.payload, "browser_weather": readings}, content_type="application/json").json()
+        self.assertEqual(second["routes"][0]["no_travel_miles"], 50)
+        self.assertEqual(second["recommendation"]["status"], "all_blocked")
+        self.assertEqual(forecast.call_count, 1)
+        readings[0]["point"] = [1, 2]
+        invalid = self.client.post("/api/plan", {**self.payload, "browser_weather": readings}, content_type="application/json")
+        self.assertEqual(invalid.status_code, 400)

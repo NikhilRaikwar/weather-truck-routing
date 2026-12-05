@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
@@ -80,17 +81,22 @@ def parse_trip(body, now=None):
     interval = payload.get("interval_miles")
     if type(interval) is not int or interval not in (10, 25, 50):
         raise ValueError("Choose a checkpoint interval of 10, 25, or 50 miles.")
-    return Trip(origin, destination, departure, load, interval)
+    browser_weather = payload.get("browser_weather")
+    if browser_weather is not None and (not isinstance(browser_weather, list) or len(browser_weather) > 320):
+        raise ValueError("Invalid browser forecast payload.")
+    return Trip(origin, destination, departure, load, interval), browser_weather
 
 
 def trip_response(request, operation):
     if request.content_type != "application/json":
         return problem("Use application/json for a trip request.", 415)
     try:
-        trip = parse_trip(request.body)
-        response = JsonResponse(operation(trip))
+        trip, browser_weather = parse_trip(request.body)
+        response = JsonResponse(operation(trip, browser_weather))
         response["Cache-Control"] = "no-store"
         return response
+    except RequestDataTooBig:
+        return problem("The forecast payload exceeds the request size limit.", 413)
     except (ValueError, OverflowError) as error:
         return problem(str(error), 400)
     except NoRoute:

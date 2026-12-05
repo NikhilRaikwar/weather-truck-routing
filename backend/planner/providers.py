@@ -10,6 +10,7 @@ from itertools import pairwise
 from math import cos, isfinite, radians
 from threading import Lock
 from time import sleep
+from urllib.parse import urlsplit
 
 import polyline
 import requests
@@ -23,12 +24,14 @@ HEADERS = {"User-Agent": "WeatherTruckRouting/1.0", "X-Client-Id": "weather-awar
 WEATHER_TTL = 1800
 ROUTE_TTL = 21600
 WEATHER_FETCH = Lock()
+PUBLIC_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
 class UpstreamError(Exception):
-    def __init__(self, message="Upstream request failed", status=None):
+    def __init__(self, message="Upstream request failed", status=None, retry_after=None):
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
 
 
 class NoRoute(Exception):
@@ -45,17 +48,17 @@ def upstream_json(url, *, params, timeout=12):
             response.raise_for_status()
             return response.json()
         except requests.HTTPError as error:
-            logger.warning("Provider %s responded with HTTP %s", url, error.response.status_code)
+            logger.warning("Provider %s responded with HTTP %s", urlsplit(url).hostname, error.response.status_code)
             if error.response.status_code == 400:
                 try:
                     if error.response.json().get("error_code") in (154, 170, 171, 442):
                         raise NoRoute from error
                 except ValueError:
                     pass
-            raise UpstreamError(status=error.response.status_code) from error
+            raise UpstreamError(status=error.response.status_code, retry_after=error.response.headers.get("Retry-After")) from error
         except (requests.ConnectionError, requests.Timeout) as error:
             if attempt == 1:
-                logger.warning("Provider %s failed with %s", url, type(error).__name__)
+                logger.warning("Provider %s failed with %s", urlsplit(url).hostname, type(error).__name__)
                 raise UpstreamError from error
             sleep(0.35)
         except ValueError as error:
@@ -210,6 +213,7 @@ WeatherSeries = dict[str, Weather | None]
 @dataclass(frozen=True)
 class Forecast:
     locations: dict[Point, WeatherSeries]
+    rate_limited: bool = False
 
     def at(self, point: Point, time: datetime) -> tuple[str, Weather | None]:
         hour = forecast_hour(time)
@@ -225,11 +229,16 @@ def forecast_hour(time: datetime) -> str:
     return rounded.strftime("%Y-%m-%dT%H:%M")
 
 
+def weather_reading(wind, rain, showers, snow):
+    if not all(type(value) in (int, float) and 0 <= value <= 1000 and isfinite(value) for value in (wind, rain, showers, snow)):
+        return None
+    return Weather(wind, float(Decimal(str(rain)) + Decimal(str(showers))), snow)
+
+
 def parse_weather(payload: dict) -> WeatherSeries:
     hourly = payload["hourly"]
     return {
-        hour: Weather(wind, float(Decimal(str(rain)) + Decimal(str(showers))), snow)
-        if all(isinstance(value, (int, float)) and isfinite(value) and value >= 0 for value in (wind, rain, showers, snow)) else None
+        hour: weather_reading(wind, rain, showers, snow)
         for hour, wind, rain, showers, snow in zip(
             hourly["time"], hourly["wind_speed_10m"], hourly["rain"], hourly["showers"], hourly["snowfall"], strict=True
         )
@@ -238,7 +247,7 @@ def parse_weather(payload: dict) -> WeatherSeries:
 
 def weather_batch(points: list[Point]):
     api_key = os.getenv("OPEN_METEO_API_KEY")
-    default_url = "https://customer-api.open-meteo.com/v1/forecast" if api_key else "https://api.open-meteo.com/v1/forecast"
+    default_url = "https://customer-api.open-meteo.com/v1/forecast" if api_key else PUBLIC_FORECAST_URL
     params = {
         "latitude": ",".join(str(lat) for _, lat in points),
         "longitude": ",".join(str(lon) for lon, _ in points),
@@ -270,12 +279,19 @@ def get_forecast(points) -> Forecast:
         cached = cache.get_many(keys)
         forecasts = {keys[key]: value for key, value in cached.items()}
         missing = [point for key, point in keys.items() if key not in cached]
+        use_public = not os.getenv("OPEN_METEO_API_KEY") and os.getenv("OPEN_METEO_URL", PUBLIC_FORECAST_URL) == PUBLIC_FORECAST_URL
+        if missing and use_public and cache.get("weather:public-rate-limited"):
+            return Forecast(forecasts, rate_limited=True)
         for index in range(0, len(missing), 40):
             try:
                 fetched = weather_batch(missing[index:index + 40])
             except UpstreamError as error:
                 logger.warning("A forecast batch failed")
                 if error.status == 429:
+                    if use_public:
+                        retry_after = int(error.retry_after) if error.retry_after and error.retry_after.isdecimal() else 300
+                        cache.set("weather:public-rate-limited", True, max(60, retry_after))
+                        return Forecast(forecasts, rate_limited=True)
                     break
                 continue
             cache.set_many({f"weather:v1:{lon}:{lat}": value for (lon, lat), value in fetched.items()}, WEATHER_TTL)

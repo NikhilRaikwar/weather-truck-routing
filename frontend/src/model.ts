@@ -41,6 +41,7 @@ export type Plan = {
   routes: Route[]
   warnings: string[]
   departure_utc: string
+  forecast_lookup: ForecastLookup[]
   recommendation: {
     route_id: string | null
     status: 'recommended' | 'all_blocked' | 'weather_unavailable'
@@ -58,7 +59,10 @@ export type Heatmap = {
   step: number
   points: { point: Point; levels: (Risk | null)[] }[]
   hours_utc: string[]
+  forecast_lookup: ForecastLookup[]
 }
+
+export type ForecastLookup = { point: Point; hours: string[] }
 
 export const riskNames = ['Low', 'Moderate', 'High', 'Severe', 'No Travel'] as const
 export const riskColors = ['#48d39b', '#f1ce66', '#fa9a53', '#ff6379', '#cc92fb'] as const

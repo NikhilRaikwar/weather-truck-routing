@@ -2,6 +2,8 @@
 
 Compare truck routes using forecast wind, rain and snow at the time the truck is expected to reach each checkpoint. The planner shows route exposure, explains the recommendation and lets you scrub a 48-hour risk forecast along the trip corridor.
 
+[Open the hosted planner](https://weather-truck-routing-xyso.onrender.com)
+
 For a first run, use the Dallas → Denver defaults and select **Generate Routes**. Select a comparison row to highlight that route. Click a checkpoint on the map or choose one from the route summary to see its ETA and forecast values.
 
 ![Planner showing three Dallas-to-Denver routes and the corridor forecast](docs/planner.png)
@@ -34,7 +36,7 @@ Open `http://127.0.0.1:5173`. Vite proxies `/api` to Django on port 8000. The de
 
 1. **Routing.** Django requests two alternatives plus the primary route from Valhalla using its truck profile. For longer trips with too few distinct candidates, it tries up to two truck routes with a midpoint waypoint. If fewer than three distinct truck routes are available, the app shows the available routes and reports the count. Load is cargo weight for the risk rules. Valhalla applies its default truck profile and road restrictions.
 2. **Checkpoints and ETAs.** The app samples the origin, each full interval of 10, 25 or 50 miles along the shape, and the destination. It distributes each maneuver's estimated time over its geometry and interpolates between vertices. Checkpoints use the closest UTC forecast hour to their own ETA, with half hours rounded forward. The UI displays dates in the browser's time zone.
-3. **Forecast.** Open-Meteo requests use mph and inches with UTC timestamps. Rain is hourly rain plus showers. Snow uses hourly snowfall depth. Wind uses sustained 10 m wind speed. A 0.25° forecast grid, batches of up to 40 cells and a 30-minute cell cache reduce duplicate weather requests. Departure may be up to seven days ahead. The app marks any uncovered ETA or corridor hour unavailable.
+3. **Forecast.** Open-Meteo requests use mph and inches with UTC timestamps. Rain is hourly rain plus showers. Snow uses hourly snowfall depth. Wind uses sustained 10 m wind speed. A 0.25° forecast grid, sequential batches of up to 40 cells and a 30-minute cell cache reduce duplicate weather requests. If the public API rate-limits the hosted server, the server pauses its own requests and lists the needed cells and hours. The browser requests those readings directly from Open-Meteo. Django still validates the readings and computes every score. Browser-supplied readings stay scoped to the trip request. Departure may be up to seven days ahead. The app marks any uncovered ETA or corridor hour unavailable.
 4. **Recommendation.** Each checkpoint owns the road between its neighboring midpoints. Exposure lengths sum to the route distance. The score is the distance-weighted mean on a 0–4 scale. Routes with missing forecast coverage or any `No Travel` exposure are ineligible. Eligible routes rank by **Severe miles → High miles → average risk → drive time**. A complete tie keeps provider display order. Calculations use full precision.
 5. **Corridor.** The map uses one MapLibre instance. Routes and checkpoint dots use GeoJSON layers. The heatmap preloads 49 hourly snapshots from departure and draws a bounded, interpolated raster on the same map. Grid weights are cached in the browser. Slider changes redraw the raster locally through `requestAnimationFrame` with zero API calls. Checkpoint forecasts stay tied to their ETAs.
 
