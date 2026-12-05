@@ -3,12 +3,12 @@ import logging
 import os
 from hashlib import sha256
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import pairwise
 from math import cos, isfinite, radians
+from threading import Lock
 from time import sleep
 
 import polyline
@@ -22,10 +22,13 @@ logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "WeatherTruckRouting/1.0", "X-Client-Id": "weather-aware-truck-routing-assessment"}
 WEATHER_TTL = 1800
 ROUTE_TTL = 21600
+WEATHER_FETCH = Lock()
 
 
 class UpstreamError(Exception):
-    pass
+    def __init__(self, message="Upstream request failed", status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class NoRoute(Exception):
@@ -49,7 +52,7 @@ def upstream_json(url, *, params, timeout=12):
                         raise NoRoute from error
                 except ValueError:
                     pass
-            raise UpstreamError from error
+            raise UpstreamError(status=error.response.status_code) from error
         except (requests.ConnectionError, requests.Timeout) as error:
             if attempt == 1:
                 logger.warning("Provider %s failed with %s", url, type(error).__name__)
@@ -262,18 +265,19 @@ def weather_batch(points: list[Point]):
 
 def get_forecast(points) -> Forecast:
     keys = {f"weather:v1:{lon}:{lat}": (lon, lat) for lon, lat in points}
-    cached = cache.get_many(keys)
-    forecasts = {keys[key]: value for key, value in cached.items()}
-    missing = [point for key, point in keys.items() if key not in cached]
-    if missing:
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            requests_by_batch = [executor.submit(weather_batch, missing[index:index + 40]) for index in range(0, len(missing), 40)]
-            fetched = {}
-            for batch in requests_by_batch:
-                try:
-                    fetched.update(batch.result())
-                except UpstreamError:
-                    logger.warning("A forecast batch failed")
-        cache.set_many({f"weather:v1:{lon}:{lat}": value for (lon, lat), value in fetched.items()}, WEATHER_TTL)
-        forecasts.update(fetched)
+    # The public Open-Meteo tier allows one concurrent request per IP.
+    with WEATHER_FETCH:
+        cached = cache.get_many(keys)
+        forecasts = {keys[key]: value for key, value in cached.items()}
+        missing = [point for key, point in keys.items() if key not in cached]
+        for index in range(0, len(missing), 40):
+            try:
+                fetched = weather_batch(missing[index:index + 40])
+            except UpstreamError as error:
+                logger.warning("A forecast batch failed")
+                if error.status == 429:
+                    break
+                continue
+            cache.set_many({f"weather:v1:{lon}:{lat}": value for (lon, lat), value in fetched.items()}, WEATHER_TTL)
+            forecasts.update(fetched)
     return Forecast(forecasts)
