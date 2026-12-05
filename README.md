@@ -88,5 +88,3 @@ The root Dockerfile builds React and serves the static build and JSON endpoints 
 Provider overrides are `VALHALLA_URL`, `PHOTON_URL`, `OPEN_METEO_URL`, `OPEN_METEO_API_KEY` and the build-time `VITE_MAP_STYLE_URL`. The public Valhalla service has trip-length and fair-use limits. Forecasts use Open-Meteo's public non-commercial tier unless a customer key is configured. Routing times are estimates. The app applies the assessment thresholds to sampled forecast cells and does not incorporate live road closures or truck dimensions supplied by a driver.
 
 Sources and attribution: [Valhalla](https://valhalla.github.io/valhalla/) · [Photon](https://github.com/komoot/photon) · [Open-Meteo](https://open-meteo.com/en/docs) · [CARTO](https://carto.com/attributions) · [OpenStreetMap](https://www.openstreetmap.org/copyright).
-
-[Walkthrough outline](docs/walkthrough.md)
