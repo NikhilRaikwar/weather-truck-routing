@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from hashlib import sha256
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ def upstream_json(url, *, params, timeout=12):
             response.raise_for_status()
             return response.json()
         except requests.HTTPError as error:
+            logger.warning("Provider %s responded with HTTP %s", url, error.response.status_code)
             if error.response.status_code == 400:
                 try:
                     if error.response.json().get("error_code") in (154, 170, 171, 442):
@@ -50,6 +52,7 @@ def upstream_json(url, *, params, timeout=12):
             raise UpstreamError from error
         except (requests.ConnectionError, requests.Timeout) as error:
             if attempt == 1:
+                logger.warning("Provider %s failed with %s", url, type(error).__name__)
                 raise UpstreamError from error
             sleep(0.35)
         except ValueError as error:
@@ -57,7 +60,7 @@ def upstream_json(url, *, params, timeout=12):
 
 
 def geocode_places(query):
-    key = f"geocode:{query.casefold()}"
+    key = "geocode:" + sha256(query.casefold().encode()).hexdigest()
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -166,7 +169,7 @@ def different(candidate: Route, other: Route) -> bool:
 
 
 def get_routes(origin: Point, destination: Point) -> list[Route]:
-    key = f"routes:v1:{origin!r}:{destination!r}"
+    key = "routes:v1:" + ":".join(map(str, (*origin, *destination)))
     cached = cache.get(key)
     if cached is not None:
         return cached
