@@ -5,8 +5,8 @@ import type { CanvasSource, ExpressionSpecification, GeoJSONSource, Map as MapIn
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { memo, useEffect, useRef, useState } from 'react'
 import { makeCorridor } from './corridor'
-import { miles, riskColor, riskColors, riskName, riskNames, timestamp, unknownColor } from './model'
-import type { Checkpoint, Heatmap, Plan, Route } from './model'
+import { driveTime, miles, riskColor, riskColors, riskName, riskNames, timestamp, unknownColor } from './model'
+import type { Checkpoint, Heatmap, Plan, Point, Risk, Route } from './model'
 
 const mapStyle = import.meta.env.VITE_MAP_STYLE_URL || 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
 const empty: FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -49,17 +49,34 @@ function fitPlan(map: MapInstance, plan: Plan | null) {
   map.fitBounds(bounds, { padding: { top: 48, right: 66, bottom: 102, left: 52 }, maxZoom: 12, duration: reducedMotion() ? 0 : 520 })
 }
 
-function popupContent({ route, checkpoint }: CheckpointSelection) {
+function popupContent(title: string, level: Risk | null, values: [string, string][], className: string, note?: string) {
   const content = document.createElement('div')
-  content.className = 'checkpoint-popup'
+  content.className = className
   const heading = document.createElement('strong')
-  heading.textContent = `Route ${route.id} · Mile ${miles(checkpoint.mile)}`
+  heading.textContent = title
   const badge = document.createElement('span')
   badge.className = 'popup-risk'
-  badge.style.color = riskColor(checkpoint.level)
-  badge.textContent = riskName(checkpoint.level)
+  badge.style.color = riskColor(level)
+  badge.textContent = riskName(level)
   content.append(heading, badge)
   const details = document.createElement('dl')
+  for (const [name, value] of values) {
+    const label = document.createElement('dt')
+    const text = document.createElement('dd')
+    label.textContent = name
+    text.textContent = value
+    details.append(label, text)
+  }
+  content.append(details)
+  if (note) {
+    const explanation = document.createElement('p')
+    explanation.textContent = note
+    content.append(explanation)
+  }
+  return content
+}
+
+function checkpointContent({ route, checkpoint }: CheckpointSelection) {
   const values: [string, string][] = [
     ['Checkpoint ETA', timestamp(checkpoint.eta_utc)],
     ['Forecast hour', timestamp(checkpoint.forecast_hour_utc)],
@@ -70,20 +87,21 @@ function popupContent({ route, checkpoint }: CheckpointSelection) {
   } else {
     values.push(['Weather', 'Forecast unavailable'])
   }
-  for (const [name, value] of values) {
-    const label = document.createElement('dt')
-    const text = document.createElement('dd')
-    label.textContent = name
-    text.textContent = value
-    details.append(label, text)
-  }
-  content.append(details)
-  if (checkpoint.override) {
-    const explanation = document.createElement('p')
-    explanation.textContent = checkpoint.override
-    content.append(explanation)
-  }
-  return content
+  return popupContent(`Route ${route.id} · Mile ${miles(checkpoint.mile)}`, checkpoint.level, values, 'map-popup checkpoint-popup', checkpoint.override ?? undefined)
+}
+
+function routeContent(route: Route) {
+  const values: [string, string][] = [
+    ['Distance', `${miles(route.distance_mi)} mi`],
+    ['Drive time', driveTime(route.duration_s)],
+    ['Arrival ETA', timestamp(route.arrival_utc)],
+    ['Severe miles', `${miles(route.severe_miles)} mi`],
+    ['High miles', `${miles(route.high_miles)} mi`],
+    ['Average risk', route.avg_risk === null ? 'Unavailable' : `${route.avg_risk.toFixed(2)} / 4`],
+  ]
+  if (route.no_travel_miles > 0) values.push(['No Travel miles', `${miles(route.no_travel_miles)} mi`])
+  if (route.unknown_miles > 0) values.push(['Uncovered miles', `${miles(route.unknown_miles)} mi`])
+  return popupContent(`Route ${route.id} · ${route.name}`, route.max_level, values, 'map-popup route-map-popup')
 }
 
 function ForecastSlider({ heatmap, loading, error, onHour }: {
@@ -158,7 +176,9 @@ export const TripMap = memo(function TripMap({ plan, heatmap, heatKey, heatLoadi
         callbacks.current.onSelect(route.id)
         if (dot) {
           const checkpoint = route.checkpoints[dot.properties.index]
-          if (checkpoint) showPopup(map, { route, checkpoint })
+          if (checkpoint) showPopup(map, checkpoint.point, checkpointContent({ route, checkpoint }))
+        } else {
+          showPopup(map, event.lngLat.toArray(), routeContent(route))
         }
       })
     })
@@ -170,10 +190,10 @@ export const TripMap = memo(function TripMap({ plan, heatmap, heatKey, heatLoadi
     }
   }, [])
 
-  function showPopup(map: MapInstance, target: CheckpointSelection) {
+  function showPopup(map: MapInstance, point: Point, content: HTMLElement) {
     popup.current?.remove()
     popup.current = new Popup({ maxWidth: '282px', offset: 10, focusAfterOpen: false })
-      .setLngLat(target.checkpoint.point).setDOMContent(popupContent(target)).addTo(map)
+      .setLngLat(point).setDOMContent(content).addTo(map)
   }
 
   useEffect(() => {
@@ -189,6 +209,7 @@ export const TripMap = memo(function TripMap({ plan, heatmap, heatKey, heatLoadi
     setFeatures(map, 'endpoints', path ? [path[0], path[path.length - 1]].map((checkpoint) => feature({ type: 'Point', coordinates: checkpoint.point }, {})) : [])
     for (const [index, route] of routes.entries()) {
       const position = Math.round((route.checkpoints.length - 1) * (0.40 + index * 0.09))
+      const point = route.checkpoints[position].point
       const label = document.createElement('button')
       label.type = 'button'
       label.className = 'map-route-badge'
@@ -198,8 +219,9 @@ export const TripMap = memo(function TripMap({ plan, heatmap, heatKey, heatLoadi
       label.addEventListener('click', (event) => {
         event.stopPropagation()
         callbacks.current.onSelect(route.id)
+        showPopup(map, point, routeContent(route))
       })
-      badges.current.set(route.id, new Marker({ element: label, anchor: 'bottom', offset: [0, -5] }).setLngLat(route.checkpoints[position].point).addTo(map))
+      badges.current.set(route.id, new Marker({ element: label, anchor: 'bottom', offset: [0, -5] }).setLngLat(point).addTo(map))
     }
     fitPlan(map, plan)
     return () => {
@@ -250,7 +272,7 @@ export const TripMap = memo(function TripMap({ plan, heatmap, heatKey, heatLoadi
     const map = mapRef.current
     if (!ready || !map || !selection) return
     map.easeTo({ center: selection.checkpoint.point, duration: reducedMotion() ? 0 : 340 })
-    showPopup(map, selection)
+    showPopup(map, selection.checkpoint.point, checkpointContent(selection))
   }, [ready, selection])
 
   return <section className="panel map-panel" aria-labelledby="map-title">

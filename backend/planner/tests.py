@@ -53,6 +53,21 @@ class RiskTests(SimpleTestCase):
         self.assertEqual(recommend([blocked])["status"], "all_blocked")
         self.assertEqual(recommend([blocked, unknown])["status"], "weather_unavailable")
 
+    def test_earlier_recommendation_criterion_wins_when_metrics_conflict(self):
+        base = {"no_travel_miles": 0, "unknown_miles": 0}
+        candidates = [
+            {**base, "id": "A", "severe_miles": 0, "high_miles": 15, "avg_risk": 0.8, "duration_s": 7200},
+            {**base, "id": "B", "severe_miles": 0.01, "high_miles": 0, "avg_risk": 0.01, "duration_s": 3600},
+        ]
+        self.assertEqual(recommend(candidates)["route_id"], "A")
+        candidates[1]["severe_miles"] = 0
+        candidates[1]["avg_risk"] = 0.9
+        self.assertEqual(recommend(candidates)["route_id"], "B")
+        candidates[1]["high_miles"] = 15
+        self.assertEqual(recommend(candidates)["route_id"], "A")
+        candidates[1]["avg_risk"] = 0.8
+        self.assertEqual(recommend(candidates)["route_id"], "B")
+
 
 class SamplingTests(SimpleTestCase):
     def test_spacing_and_ownership(self):

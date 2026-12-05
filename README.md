@@ -4,7 +4,7 @@ Compare truck routes using forecast wind, rain and snow at the time the truck is
 
 [Open the hosted planner](https://weather-truck-routing-xyso.onrender.com)
 
-For a first run, use the Dallas → Denver defaults and select **Generate Routes**. Select a comparison row to highlight that route. Click a checkpoint on the map or choose one from the route summary to see its ETA and forecast values.
+For a first run, use the Dallas → Denver defaults and select **Generate Routes**. Select a comparison row to highlight that route, or click a route letter on the map to open its summary. Click a checkpoint on the map or choose one from the route summary to see its ETA and forecast values.
 
 ![Planner showing three Dallas-to-Denver routes and the corridor forecast](docs/planner.png)
 

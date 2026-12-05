@@ -108,12 +108,12 @@ nav a::after { position: absolute; content: ''; bottom: 0; inset-inline: 8px; he
 .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: #42546e; }
 .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: #42546e; }
 .maplibregl-popup-close-button { font-size: 19px; line-height: 1; padding: 4px 7px; }
-.checkpoint-popup { font-family: 'Inter Variable', Inter, sans-serif; color: var(--text); font-size: 12px; }
-.checkpoint-popup strong { display: block; margin-right: 16px; font-size: 13px; }
+.map-popup { font-family: 'Inter Variable', Inter, sans-serif; color: var(--text); font-size: 12px; }
+.map-popup strong { display: block; margin-right: 16px; font-size: 13px; }
 .popup-risk { display: block; font-weight: 650; margin-block: 1px 5px; }
-.checkpoint-popup dl { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; }
-.checkpoint-popup dt { color: var(--muted); }
-.checkpoint-popup p { color: var(--amber); margin-top: 6px; }
+.map-popup dl { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; }
+.map-popup dt { color: var(--muted); }
+.map-popup p { color: var(--amber); margin-top: 6px; }
 
 .forecast-dock { padding: 11px 13px 9px; border-top: 1px solid var(--border); }
 .forecast-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
