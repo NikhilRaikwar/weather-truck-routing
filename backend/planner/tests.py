@@ -8,7 +8,7 @@ from django.test import SimpleTestCase
 
 from .geometry import Route, checkpoint_miles, checkpoint_spans
 from .planning import Trip, evaluate_route
-from .providers import Forecast, forecast_hour, get_forecast, parse_valhalla, parse_weather, snap
+from .providers import Forecast, different, forecast_hour, get_forecast, parse_valhalla, parse_weather, snap
 from .risk import Weather, classify, recommend
 
 
@@ -95,6 +95,12 @@ class SamplingTests(SimpleTestCase):
 
 
 class ProviderTests(SimpleTestCase):
+    def test_distinct_city_routes_are_kept(self):
+        direct = Route("Direct", ((-96.8, 32.78), (-96.8, 32.86)), (0, 5.5), (0, 600))
+        nearby = Route("Parallel", ((-96.8, 32.78), (-96.805, 32.82), (-96.8, 32.86)), (0, 2.8, 5.6), (0, 300, 620))
+        self.assertFalse(different(direct, direct))
+        self.assertTrue(different(nearby, direct))
+
     def test_maneuver_time_changes_the_eta(self):
         shape = [(35, -99), (35, -98.75), (35, -98.5)]
         summary = {"length": 50, "time": 3600}

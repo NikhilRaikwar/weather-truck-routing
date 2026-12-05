@@ -163,7 +163,8 @@ def different(candidate: Route, other: Route) -> bool:
     reference_count = min(2400, max(80, round(other.length * 3)))
     reference = [other.at(other.length * index / reference_count)[0] for index in range(reference_count + 1)]
     # A grid lookup keeps the proximity check linear even on long trips.
-    size = max(1.1, other.length / reference_count * 1.6)
+    # Use a city-scale grid for short trips so nearby parallel streets stay distinct.
+    size = max(0.025, min(0.40, other.length / reference_count * 1.6))
     lat_scale = 69
     lon_scale = max(1, 69 * cos(radians(other.points[0][1])))
     occupied = {(round(lon * lon_scale / size), round(lat * lat_scale / size)) for lon, lat in reference}
@@ -171,7 +172,7 @@ def different(candidate: Route, other: Route) -> bool:
     for lon, lat in samples:
         x, y = round(lon * lon_scale / size), round(lat * lat_scale / size)
         overlap += any((x + dx, y + dy) in occupied for dx in (-1, 0, 1) for dy in (-1, 0, 1))
-    return overlap / len(samples) < 0.95
+    return overlap / len(samples) < 0.98
 
 
 def get_routes(origin: Point, destination: Point) -> list[Route]:
@@ -184,7 +185,7 @@ def get_routes(origin: Point, destination: Point) -> list[Route]:
     for candidate in candidates:
         if all(different(candidate, other) for other in routes):
             routes.append(candidate)
-    if len(routes) < 3 and routes[0].length >= 40:
+    if len(routes) < 3 and routes[0].length >= 5:
         main = routes[0]
         midpoint, _ = main.at(main.length * 0.5)
         lon_scale = max(1, 69 * cos(radians(midpoint[1])))
