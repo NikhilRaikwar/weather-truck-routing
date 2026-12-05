@@ -81,7 +81,7 @@ npm run build
 
 The tests cover boundary values and load overrides, the four recommendation criteria, waypoint ETA sampling, routing response parsing, forecast batching/cache and the plan/heatmap endpoints. The frontend build includes TypeScript validation.
 
-A local Chrome smoke test returned three live Dallas → Denver truck routes and 107 checkpoints at 25 mi spacing. It verified the changing forecast raster and recorded zero network requests across seven slider changes. The same run checked checkpoint details, place search keyboard selection and layouts at 375, 768, 1280 and 1440 px.
+On the hosted app, a Chrome smoke test returned three Dallas → Denver truck routes and 107 checkpoints at 25 mi spacing. The planner loaded in 6.5 seconds, then loaded all 49 hours across 99 corridor cells in 2.0 more seconds. The raster changed on a forecast hour with different conditions. Seven slider changes made zero network requests. The run also verified place search with keyboard selection, checkpoint ETA and weather details, and layouts at 375, 768, 1280 and 1440 px. These timings are from one live run and depend on the providers and the free host's startup time.
 
 The root Dockerfile builds React and serves the static build and JSON endpoints from one Django service. Import `render.yaml` as a [Render Blueprint](https://render.com/docs/blueprint-spec) to provision the free web service. Set `DJANGO_SECRET_KEY` when deploying directly, and `ALLOWED_HOSTS` for custom domains. Render's generated hostname is added automatically. After deployment, check `/api/health` and generate the default trip. Render's free service may take about a minute to wake after a period of inactivity.
 
